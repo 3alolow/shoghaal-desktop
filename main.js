@@ -26,7 +26,11 @@ app.on('second-instance', () => showMain());
 const isLogin = (url) => /\/login(\b|\/|\?|$)/.test(new URL(url).pathname);
 
 function webPrefs() {
-  return { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
+  return {
+    preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+    backgroundThrottling: false,                     // keep live updates flowing while minimized / in the tray
+    autoplayPolicy: 'no-user-gesture-required',     // party music can start from the background layer
+  };
 }
 
 // Links to other sites (Drive, Instagram, Figma…) open in the normal browser.
