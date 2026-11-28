@@ -1,0 +1,59 @@
+{
+  "name": "shoghaal-desktop",
+  "productName": "Shoghaal",
+  "version": "0.2.0",
+  "description": "شغاال — the team walks on your screen",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis",
+    "dist:mac": "electron-builder --mac dmg",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.maj.shoghaal",
+    "productName": "Shoghaal",
+    "files": [
+      "main.js",
+      "preload.js",
+      "config.json",
+      "build/tray.png",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "runAfterFinish": true,
+      "artifactName": "Shoghaal-Setup.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "build/icon.png"
+    },
+    "dmg": {
+      "artifactName": "Shoghaal.${ext}"
+    }
+  }
+}
