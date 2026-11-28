@@ -2,8 +2,8 @@
 
 Downloads for the شغاال desktop app (your character walks on your screen, messages pop up next to it).
 
-- **Windows:** [Shoghaal-Setup.exe](https://github.com/3alolow/shoghaal-desktop/releases/latest/download/Shoghaal-Setup.exe)
-- **Mac:** [Shoghaal.dmg](https://github.com/3alolow/shoghaal-desktop/releases/latest/download/Shoghaal.dmg)
+- **Windows:** [Shaghaal-Setup.exe](https://github.com/3alolow/shoghaal-desktop/releases/latest/download/Shaghaal-Setup.exe)
+- **Mac:** [Shaghaal.dmg](https://github.com/3alolow/shoghaal-desktop/releases/latest/download/Shaghaal.dmg)
 
 Install steps: https://maj-quest.vercel.app/download
 

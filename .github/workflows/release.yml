@@ -1,5 +1,5 @@
 # Builds the Windows + Mac installers and publishes them as the latest release.
-# The site links to: releases/latest/download/Shoghaal-Setup.exe and Shoghaal.dmg
+# The site links to: releases/latest/download/Shaghaal-Setup.exe and Shaghaal.dmg
 name: Release
 on:
   workflow_dispatch:
@@ -29,8 +29,8 @@ jobs:
         with:
           name: installer-${{ matrix.os }}
           path: |
-            dist/Shoghaal-Setup.exe
-            dist/Shoghaal.dmg
+            dist/Shaghaal-Setup.exe
+            dist/Shaghaal.dmg
           if-no-files-found: error
 
   release:
@@ -51,5 +51,5 @@ jobs:
           if gh release view "$V" >/dev/null 2>&1; then
             gh release upload "$V" out/* --clobber
           else
-            gh release create "$V" out/* --title "شغاال $V" --notes "نزّل Shoghaal-Setup.exe للويندوز أو Shoghaal.dmg للماك." --latest
+            gh release create "$V" out/* --title "شغاال $V" --notes "نزّل Shaghaal-Setup.exe للويندوز أو Shaghaal.dmg للماك." --latest
           fi

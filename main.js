@@ -1,4 +1,4 @@
-// شغاال (Shoghaal) desktop shell
+// شغاال (Shaghaal) desktop shell
 // - Main window: the full app.
 // - Overlay: a transparent, always-on-top, click-through layer across the bottom of the screen
 //   where the team's characters walk around and messages pop up.
