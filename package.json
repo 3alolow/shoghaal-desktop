@@ -1,7 +1,7 @@
 {
   "name": "shaghaal-desktop",
   "productName": "Shaghaal",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "شغاال — the team walks on your screen",
   "main": "main.js",
   "scripts": {
@@ -21,8 +21,11 @@
       "main.js",
       "preload.js",
       "config.json",
+      "build/icon.png",
       "build/tray.png",
-      "build/icon.png"
+      "build/tray@2x.png",
+      "build/trayTemplate.png",
+      "build/trayTemplate@2x.png"
     ],
     "directories": {
       "output": "dist"

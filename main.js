@@ -3,7 +3,7 @@
 // - Overlay: a transparent, always-on-top, click-through layer across the bottom of the screen
 //   where the team's characters walk around and messages pop up.
 // - Tray icon: open the app, show/hide the characters, start with the computer, quit.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, shell, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -19,7 +19,9 @@ let overlayEnabled = true;
 let quitting = false;
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => showMain('/'));
+app.setAppUserModelId('com.maj.shaghaal'); // Windows: notifications show as شغاال
+const isMac = process.platform === 'darwin';
+app.on('second-instance', () => showMain());
 
 const isLogin = (url) => /\/login(\b|\/|\?|$)/.test(new URL(url).pathname);
 
@@ -65,8 +67,34 @@ function createMain() {
   mainWin.webContents.on('did-navigate', onNav);
   mainWin.webContents.on('did-navigate-in-page', onNav);
 
-  // Closing the window keeps the app (and the characters) running in the tray.
-  mainWin.on('close', (e) => { if (!quitting) { e.preventDefault(); mainWin.hide(); } });
+  // Minimize or close → the window goes away but شغاال keeps running next to the clock (tray / menu bar).
+  mainWin.on('close', (e) => { if (!quitting) { e.preventDefault(); toBackground(); } });
+  mainWin.on('minimize', (e) => { e.preventDefault(); toBackground(); });
+  mainWin.on('show', () => { if (isMac) app.dock?.show(); });
+}
+
+function toBackground() {
+  mainWin.hide();
+  if (isMac) app.dock?.hide();
+  // First time only: tell them where it went.
+  const flag = path.join(app.getPath('userData'), 'tray-hint-shown');
+  if (fs.existsSync(flag)) return;
+  try { fs.writeFileSync(flag, '1'); } catch { /* ignore */ }
+  const msg = { title: 'شغاال لسه شغّال 👋', content: isMac ? 'هتلاقيه فوق جنب الساعة. شخصيتك فاضلة على الشاشة.' : 'هتلاقيه تحت جنب الساعة. شخصيتك فاضلة على الشاشة.' };
+  if (tray && process.platform === 'win32') tray.displayBalloon({ iconType: 'none', icon: trayIcon(), ...msg });
+  else new Notification({ title: msg.title, body: msg.content }).show();
+}
+
+function trayIcon() {
+  // Mac menu bar wants a monochrome "template" image; Windows/Linux get the colour ش.
+  const img = nativeImage.createFromPath(path.join(__dirname, 'build', isMac ? 'trayTemplate.png' : 'tray.png'));
+  if (isMac) img.setTemplateImage(true);
+  return img;
+}
+
+function toggleMain() {
+  if (mainWin && mainWin.isVisible() && !mainWin.isMinimized()) toBackground();
+  else showMain();
 }
 
 function overlayBounds() {
@@ -107,24 +135,29 @@ function setOverlay(on) {
   buildTray();
 }
 
-function showMain(p = '/') {
+function showMain(p) {
   if (!mainWin) createMain();
-  const target = APP_URL + (p.startsWith('/') ? p : '/' + p);
-  if (mainWin.webContents.getURL() !== target) mainWin.loadURL(target);
+  if (p) {
+    const target = APP_URL + (p.startsWith('/') ? p : '/' + p);
+    if (mainWin.webContents.getURL() !== target) mainWin.loadURL(target);
+  }
+  if (isMac) app.dock?.show();
+  if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show();
   mainWin.focus();
 }
 
 function buildTray() {
-  const icon = nativeImage.createFromPath(path.join(__dirname, 'build/tray.png'));
   if (!tray) {
-    tray = new Tray(icon);
-    tray.setToolTip('شغاال');
-    tray.on('click', () => showMain('/'));
+    tray = new Tray(trayIcon());
+    tray.setToolTip('شغاال — شغّال في الخلفية');
+    tray.on('click', () => toggleMain());
+    tray.on('double-click', () => showMain());
   }
   const login = app.getLoginItemSettings().openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'افتح شغاال', click: () => showMain('/') },
+    { label: 'صغّره (يفضل شغّال)', click: () => mainWin && toBackground() },
     { label: 'تاسكاتي', click: () => showMain('/tasks') },
     { label: 'الرسايل', click: () => showMain('/inbox') },
     { type: 'separator' },
@@ -154,4 +187,4 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', (e) => e.preventDefault()); // stay in the tray
-app.on('activate', () => showMain('/'));
+app.on('activate', () => showMain());
