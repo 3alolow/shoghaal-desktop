@@ -3,7 +3,7 @@
 // - Overlay: a transparent, always-on-top, click-through layer across the bottom of the screen
 //   where the team's characters walk around and messages pop up.
 // - Tray icon: open the app, show/hide the characters, start with the computer, quit.
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, shell, nativeImage, net, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -17,13 +17,16 @@ let overlay = null;
 let tray = null;
 let overlayEnabled = true;
 let quitting = false;
+let updateReady = false;
+const HIDE_KEY = 'CommandOrControl+Alt+H'; // hide / show the characters instantly (presentations, screen share)
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('com.maj.shaghaal'); // Windows: notifications show as شغاال
 const isMac = process.platform === 'darwin';
 app.on('second-instance', () => showMain());
 
-const isLogin = (url) => /\/login(\b|\/|\?|$)/.test(new URL(url).pathname);
+const isLogin = (url) => { try { return url.startsWith(APP_ORIGIN) && /\/login(\b|\/|\?|$)/.test(new URL(url).pathname); } catch { return false; } };
+const isApp = (url) => url.startsWith(APP_ORIGIN);
 
 function webPrefs() {
   return {
@@ -41,7 +44,7 @@ function guardNavigation(win) {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(APP_ORIGIN)) { e.preventDefault(); shell.openExternal(url); }
+    if (!url.startsWith(APP_ORIGIN) && !url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); }
   });
 }
 
@@ -56,6 +59,25 @@ function firstRunAutostart() {
   try { fs.writeFileSync(flag, '1'); } catch { /* ignore */ }
 }
 
+// ── No internet yet (e.g. the laptop just woke up): show a friendly page and retry until it's back ──
+const OFFLINE = path.join(__dirname, 'offline.html');
+function keepTrying(win, url, { hideWhileOffline = false } = {}) {
+  let timer = null;
+  const retry = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (win.isDestroyed()) return;
+      if (net.isOnline()) win.loadURL(url()); else retry();
+    }, 4000);
+  };
+  win.webContents.on('did-fail-load', (_e, code, _desc, _u, isMainFrame) => {
+    if (!isMainFrame || code === -3) return;            // -3 = aborted by a redirect, not a failure
+    if (hideWhileOffline) win.hide(); else win.loadFile(OFFLINE);
+    retry();
+  });
+  win.webContents.on('render-process-gone', () => { if (!win.isDestroyed()) { win.loadURL(url()); } });
+}
+
 function createMain() {
   mainWin = new BrowserWindow({
     width: 1200, height: 820, minWidth: 420, minHeight: 600,
@@ -65,6 +87,7 @@ function createMain() {
   mainWin.loadURL(APP_URL + '/');
   mainWin.once('ready-to-show', () => { if (!startedHidden) mainWin.show(); });
   guardNavigation(mainWin);
+  keepTrying(mainWin, () => APP_URL + '/');
 
   // Once the user is signed in, (re)start the overlay.
   const onNav = (_e, url) => { if (!isLogin(url)) ensureOverlay(); };
@@ -113,15 +136,17 @@ function createOverlay() {
     skipTaskbar: true, alwaysOnTop: true, show: false, focusable: true, backgroundColor: '#00000000',
     webPreferences: webPrefs(),
   });
-  overlay.setAlwaysOnTop(true, 'screen-saver');
-  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // above normal windows, but NOT over full-screen apps (presentations, videos, games)
+  overlay.setAlwaysOnTop(true, 'floating');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
   overlay.setIgnoreMouseEvents(true, { forward: true });
   overlay.loadURL(APP_URL + '/overlay');
   guardNavigation(overlay);
+  keepTrying(overlay, () => APP_URL + '/overlay', { hideWhileOffline: true });
 
   overlay.webContents.on('did-finish-load', () => {
     const url = overlay.webContents.getURL();
-    if (isLogin(url)) overlay.hide();               // not signed in yet
+    if (isLogin(url) || !isApp(url)) overlay.hide(); // not signed in yet / offline
     else if (overlayEnabled) overlay.showInactive(); // never steal focus
   });
   overlay.on('closed', () => { overlay = null; });
@@ -130,7 +155,8 @@ function createOverlay() {
 function ensureOverlay() {
   if (!overlayEnabled) return;
   if (!overlay) return createOverlay();
-  if (isLogin(overlay.webContents.getURL())) overlay.loadURL(APP_URL + '/overlay');
+  const u = overlay.webContents.getURL();
+  if (isLogin(u) || !isApp(u)) overlay.loadURL(APP_URL + '/overlay');
 }
 
 function setOverlay(on) {
@@ -165,11 +191,56 @@ function buildTray() {
     { label: 'تاسكاتي', click: () => showMain('/tasks') },
     { label: 'الرسايل', click: () => showMain('/inbox') },
     { type: 'separator' },
-    { label: 'شخصيتي على الشاشة', type: 'checkbox', checked: overlayEnabled, click: (i) => setOverlay(i.checked) },
+    { label: 'شخصيتي على الشاشة', type: 'checkbox', checked: overlayEnabled, accelerator: HIDE_KEY, click: (i) => setOverlay(i.checked) },
     { label: 'يشتغل مع فتح الجهاز', type: 'checkbox', checked: login, click: (i) => { app.setLoginItemSettings({ openAtLogin: i.checked, openAsHidden: true, args: ['--hidden'] }); buildTray(); } },
     { type: 'separator' },
-    { label: 'خروج', click: () => { quitting = true; app.quit(); } },
+    ...(updateReady ? [{ label: '⬆️ ركّب التحديث الجديد دلوقتي', click: () => installUpdate() }] : []),
+    { label: `خروج (نسخة ${app.getVersion()})`, click: () => { quitting = true; app.quit(); } },
   ]));
+}
+
+// ── Updates ──
+// Windows: download in the background and install on the next quit (or now, from the tray).
+// Mac: Apple only allows self-updating for signed apps, so we just tell them a new version is out.
+function notify(title, body, onClick) {
+  const n = new Notification({ title, body });
+  if (onClick) n.on('click', onClick);
+  n.show();
+}
+function installUpdate() {
+  quitting = true;
+  require('electron-updater').autoUpdater.quitAndInstall(true, true);
+}
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  if (process.platform === 'win32') {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-downloaded', (info) => {
+      updateReady = true; buildTray();
+      notify('تحديث جديد لشغاال ⬆️', `نسخة ${info.version} جاهزة — هتتركّب أول ما تقفل البرنامج، أو من الأيقونة جنب الساعة.`);
+    });
+    autoUpdater.on('error', () => { /* offline or GitHub hiccup: try again next round */ });
+    const check = () => autoUpdater.checkForUpdates().catch(() => {});
+    setTimeout(check, 15000);
+    setInterval(check, 4 * 60 * 60 * 1000);
+  } else if (isMac) {
+    const check = async () => {
+      try {
+        const r = await net.fetch('https://api.github.com/repos/3alolow/shoghaal-desktop/releases/latest');
+        if (!r.ok) return;
+        const latest = String((await r.json()).tag_name || '').replace(/^v/, '');
+        const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number);
+          for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+        if (latest && newer(latest, app.getVersion())) {
+          notify('نسخة جديدة من شغاال ⬆️', `نسخة ${latest} نزلت — دوس هنا عشان تنزّلها.`, () => shell.openExternal(APP_URL + '/download'));
+        }
+      } catch { /* offline */ }
+    };
+    setTimeout(check, 15000);
+    setInterval(check, 12 * 60 * 60 * 1000);
+  }
 }
 
 ipcMain.on('overlay:interactive', (e, on) => {
@@ -183,6 +254,9 @@ app.whenReady().then(() => {
   createMain();
   createOverlay();
   buildTray();
+  // hide / show the characters instantly — for presentations and screen sharing
+  globalShortcut.register(HIDE_KEY, () => setOverlay(!overlayEnabled));
+  setupUpdates();
   const reposition = () => overlay?.setBounds(overlayBounds());
   screen.on('display-metrics-changed', reposition);
   screen.on('display-added', reposition);
@@ -190,5 +264,6 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', (e) => e.preventDefault()); // stay in the tray
 app.on('activate', () => showMain());

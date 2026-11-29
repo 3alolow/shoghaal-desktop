@@ -1,7 +1,7 @@
 {
   "name": "shaghaal-desktop",
   "productName": "Shaghaal",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "شغاال — the team walks on your screen",
   "main": "main.js",
   "scripts": {
@@ -25,7 +25,8 @@
       "build/tray.png",
       "build/tray@2x.png",
       "build/trayTemplate.png",
-      "build/trayTemplate@2x.png"
+      "build/trayTemplate@2x.png",
+      "offline.html"
     ],
     "directories": {
       "output": "dist"
@@ -57,6 +58,17 @@
     },
     "dmg": {
       "artifactName": "Shaghaal.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "3alolow",
+        "repo": "shoghaal-desktop",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   }
 }

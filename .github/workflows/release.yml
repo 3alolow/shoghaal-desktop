@@ -28,10 +28,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.os }}
+          # latest.yml + .blockmap let installed Windows apps update themselves
           path: |
             dist/Shaghaal-Setup.exe
+            dist/Shaghaal-Setup.exe.blockmap
+            dist/latest.yml
             dist/Shaghaal.dmg
-          if-no-files-found: error
+          if-no-files-found: warn
 
   release:
     needs: build
