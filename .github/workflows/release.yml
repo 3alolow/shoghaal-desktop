@@ -16,6 +16,9 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # GitHub sometimes has no Mac runner free for a long time — don't let that hold the Windows release.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,6 +41,7 @@ jobs:
 
   release:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +54,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="v$(node -p "require('./package.json').version")"
+          test -f out/Shaghaal-Setup.exe || { echo "Windows installer missing"; exit 1; }
+          # No Mac build this time → keep the last Mac installer so the download link never breaks.
+          if [ ! -f out/Shaghaal.dmg ]; then
+            gh release download --repo "$GITHUB_REPOSITORY" --pattern Shaghaal.dmg --dir out || echo "no previous dmg"
+          fi
           ls -la out
           if gh release view "$V" >/dev/null 2>&1; then
             gh release upload "$V" out/* --clobber
