@@ -1,7 +1,10 @@
 // شغاال (Shaghaal) desktop shell
 // - Main window: the full app.
-// - Overlay: a transparent, always-on-top, click-through layer across the bottom of the screen
-//   where the team's characters walk around and messages pop up.
+// - Overlay: a transparent, always-on-top, click-through layer over the screen's work area:
+//   the team's characters walk along the bottom, messages pop up, and the logo is a "chat head"
+//   you can drag anywhere.
+// - Memory: once the main window has been in the background for a minute it is closed for real
+//   (it's the heavy one) and reopened from the tray on demand; only the light overlay keeps running.
 // - Tray icon: open the app, show/hide the characters, start with the computer, quit.
 const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, shell, nativeImage, net, globalShortcut } = require('electron');
 const path = require('path');
@@ -10,7 +13,7 @@ const fs = require('fs');
 const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
 const APP_URL = (process.env.MAJ_QUEST_URL || config.appUrl).replace(/\/$/, '');
 const APP_ORIGIN = new URL(APP_URL).origin;
-const OVERLAY_HEIGHT = 340; // px strip at the bottom of the screen
+const FREE_AFTER_MS = 60 * 1000; // main window hidden this long → release its memory
 
 let mainWin = null;
 let overlay = null;
@@ -18,6 +21,7 @@ let tray = null;
 let overlayEnabled = true;
 let quitting = false;
 let updateReady = false;
+let freeTimer = null;
 const HIDE_KEY = 'CommandOrControl+Alt+H'; // hide / show the characters instantly (presentations, screen share)
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -31,6 +35,7 @@ const isApp = (url) => url.startsWith(APP_ORIGIN);
 function webPrefs() {
   return {
     preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+    spellcheck: false,                              // no dictionaries in memory
     backgroundThrottling: false,                     // keep live updates flowing while minimized / in the tray
     autoplayPolicy: 'no-user-gesture-required',     // party music can start from the background layer
   };
@@ -78,14 +83,14 @@ function keepTrying(win, url, { hideWhileOffline = false } = {}) {
   win.webContents.on('render-process-gone', () => { if (!win.isDestroyed()) { win.loadURL(url()); } });
 }
 
-function createMain() {
+function createMain({ show = true, path: p = '/' } = {}) {
   mainWin = new BrowserWindow({
     width: 1200, height: 820, minWidth: 420, minHeight: 600,
     backgroundColor: '#0b0d1a', title: 'شغاال', icon: path.join(__dirname, 'build/icon.png'),
     autoHideMenuBar: true, show: false, webPreferences: webPrefs(),
   });
-  mainWin.loadURL(APP_URL + '/');
-  mainWin.once('ready-to-show', () => { if (!startedHidden) mainWin.show(); });
+  mainWin.loadURL(APP_URL + (p.startsWith('/') ? p : '/' + p));
+  mainWin.once('ready-to-show', () => { if (show) { mainWin.show(); mainWin.focus(); } });
   guardNavigation(mainWin);
   keepTrying(mainWin, () => APP_URL + '/');
 
@@ -97,11 +102,23 @@ function createMain() {
   // Minimize or close → the window goes away but شغاال keeps running next to the clock (tray / menu bar).
   mainWin.on('close', (e) => { if (!quitting) { e.preventDefault(); toBackground(); } });
   mainWin.on('minimize', (e) => { e.preventDefault(); toBackground(); });
-  mainWin.on('show', () => { if (isMac) app.dock?.show(); });
+  mainWin.on('show', () => { clearTimeout(freeTimer); if (isMac) app.dock?.show(); });
+  mainWin.on('closed', () => { mainWin = null; });
+}
+
+// The main window is the heavy page (whole app). In the background nobody looks at it, so after a
+// minute it is destroyed; messages, characters and party music keep living in the overlay.
+function freeMainSoon() {
+  clearTimeout(freeTimer);
+  freeTimer = setTimeout(() => {
+    if (mainWin && !mainWin.isVisible()) mainWin.destroy();
+  }, FREE_AFTER_MS);
 }
 
 function toBackground() {
+  if (!mainWin) return;
   mainWin.hide();
+  freeMainSoon();
   if (isMac) app.dock?.hide();
   // First time only: tell them where it went.
   const flag = path.join(app.getPath('userData'), 'tray-hint-shown');
@@ -126,7 +143,7 @@ function toggleMain() {
 
 function overlayBounds() {
   const { workArea } = screen.getPrimaryDisplay();
-  return { x: workArea.x, y: workArea.y + workArea.height - OVERLAY_HEIGHT, width: workArea.width, height: OVERLAY_HEIGHT };
+  return { x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height };
 }
 
 function createOverlay() {
@@ -166,7 +183,8 @@ function setOverlay(on) {
 }
 
 function showMain(p) {
-  if (!mainWin) createMain();
+  clearTimeout(freeTimer);
+  if (!mainWin) { createMain({ show: true, path: p || '/' }); if (isMac) app.dock?.show(); return; }
   if (p) {
     const target = APP_URL + (p.startsWith('/') ? p : '/' + p);
     if (mainWin.webContents.getURL() !== target) mainWin.loadURL(target);
@@ -187,7 +205,7 @@ function buildTray() {
   const login = app.getLoginItemSettings().openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'افتح شغاال', click: () => showMain('/') },
-    { label: 'صغّره (يفضل شغّال)', click: () => mainWin && toBackground() },
+    { label: 'صغّره (يفضل شغّال)', click: () => toBackground() },
     { label: 'تاسكاتي', click: () => showMain('/tasks') },
     { label: 'الرسايل', click: () => showMain('/inbox') },
     { type: 'separator' },
@@ -251,7 +269,8 @@ ipcMain.on('app:open', (_e, p) => showMain(p));
 
 app.whenReady().then(() => {
   firstRunAutostart();
-  createMain();
+  // started with the computer → only the light overlay; the main window opens when asked for
+  if (!startedHidden) createMain();
   createOverlay();
   buildTray();
   // hide / show the characters instantly — for presentations and screen sharing
