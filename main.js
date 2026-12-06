@@ -157,11 +157,14 @@ function createOverlay() {
   overlay.setAlwaysOnTop(true, 'floating');
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
   overlay.setIgnoreMouseEvents(true, { forward: true });
+  // the characters don't need 60 fps: capping the transparent full-screen layer at 24 fps cuts its GPU use by more than half
+  overlay.webContents.setFrameRate(24);
   overlay.loadURL(APP_URL + '/overlay');
   guardNavigation(overlay);
   keepTrying(overlay, () => APP_URL + '/overlay', { hideWhileOffline: true });
 
   overlay.webContents.on('did-finish-load', () => {
+    overlay.webContents.setFrameRate(24);
     const url = overlay.webContents.getURL();
     if (isLogin(url) || !isApp(url)) overlay.hide(); // not signed in yet / offline
     else if (overlayEnabled) overlay.showInactive(); // never steal focus
