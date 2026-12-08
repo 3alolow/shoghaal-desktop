@@ -1,7 +1,7 @@
 {
   "name": "shaghaal-desktop",
   "productName": "Shaghaal",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "شغاال — the team walks on your screen",
   "main": "main.js",
   "scripts": {
@@ -26,7 +26,8 @@
       "build/tray@2x.png",
       "build/trayTemplate.png",
       "build/trayTemplate@2x.png",
-      "offline.html"
+      "offline.html",
+      "fullscreen.js"
     ],
     "directories": {
       "output": "dist"
@@ -66,9 +67,14 @@
         "repo": "shoghaal-desktop",
         "releaseType": "release"
       }
+    ],
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/koffi/**"
     ]
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "koffi": "^3.4.1"
   }
 }

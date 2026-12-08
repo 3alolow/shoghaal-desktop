@@ -7,6 +7,7 @@
 //   (it's the heavy one) and reopened from the tray on demand; only the light overlay keeps running.
 // - Tray icon: open the app, show/hide the characters, start with the computer, quit.
 const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, shell, nativeImage, net, globalShortcut } = require('electron');
+const { startFullscreenWatch } = require('./fullscreen');
 const path = require('path');
 const fs = require('fs');
 
@@ -17,6 +18,7 @@ const FREE_AFTER_MS = 60 * 1000; // main window hidden this long → release its
 
 let mainWin = null;
 let overlay = null;
+let fullscreenNow = false;   // a full-screen app (video, slides, game) is in front → the characters step aside
 let tray = null;
 let overlayEnabled = true;
 let quitting = false;
@@ -167,7 +169,7 @@ function createOverlay() {
     overlay.webContents.setFrameRate(24);
     const url = overlay.webContents.getURL();
     if (isLogin(url) || !isApp(url)) overlay.hide(); // not signed in yet / offline
-    else if (overlayEnabled) overlay.showInactive(); // never steal focus
+    else if (overlayEnabled && !fullscreenNow) overlay.showInactive(); // never steal focus
   });
   overlay.on('closed', () => { overlay = null; });
 }
@@ -181,7 +183,7 @@ function ensureOverlay() {
 
 function setOverlay(on) {
   overlayEnabled = on;
-  if (on) { ensureOverlay(); overlay?.showInactive(); } else overlay?.hide();
+  if (on) { ensureOverlay(); if (!fullscreenNow) overlay?.showInactive(); } else overlay?.hide();
   buildTray();
 }
 
@@ -279,6 +281,17 @@ app.whenReady().then(() => {
   // hide / show the characters instantly — for presentations and screen sharing
   globalShortcut.register(HIDE_KEY, () => setOverlay(!overlayEnabled));
   setupUpdates();
+  // a video / presentation / game in full screen → hide the characters and stay silent; back when it ends
+  startFullscreenWatch({
+    getOverlay: () => overlay, getMain: () => mainWin,
+    onChange: (on) => {
+      fullscreenNow = on;
+      if (!overlay) return;
+      overlay.webContents.setAudioMuted(on);
+      if (on) overlay.hide();
+      else if (overlayEnabled && isApp(overlay.webContents.getURL()) && !isLogin(overlay.webContents.getURL())) overlay.showInactive();
+    },
+  });
   const reposition = () => overlay?.setBounds(overlayBounds());
   screen.on('display-metrics-changed', reposition);
   screen.on('display-added', reposition);
