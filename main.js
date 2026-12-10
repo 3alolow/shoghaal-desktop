@@ -45,6 +45,7 @@ function webPrefs() {
 
 // Links to other sites (Drive, Instagram, Figma…) open in the normal browser.
 function guardNavigation(win) {
+  rightClickMenu(win);
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(APP_ORIGIN)) { showMain(new URL(url).pathname); return { action: 'deny' }; }
     shell.openExternal(url);
@@ -52,6 +53,47 @@ function guardNavigation(win) {
   });
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith(APP_ORIGIN) && !url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); }
+  });
+}
+
+// Copy · cut · paste like any app: an Edit menu for the keyboard shortcuts (the window hides its menu bar, the
+// overlay has none) and a right-click menu — Electron has no right-click menu of its own.
+function editMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'Edit', submenu: [
+      { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' },
+    ] },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' },
+      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
+  ]));
+}
+function rightClickMenu(win) {
+  const wc = win.webContents;
+  wc.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.linkURL) {
+      items.push({ label: 'افتح اللينك', click: () => (p.linkURL.startsWith(APP_ORIGIN) ? showMain(new URL(p.linkURL).pathname) : shell.openExternal(p.linkURL)) });
+      items.push({ label: 'انسخ اللينك', click: () => require('electron').clipboard.writeText(p.linkURL) });
+      items.push({ type: 'separator' });
+    }
+    if (p.isEditable) {
+      items.push({ label: 'قص', role: 'cut', enabled: p.editFlags.canCut });
+      items.push({ label: 'انسخ', role: 'copy', enabled: p.editFlags.canCopy });
+      items.push({ label: 'الصق', role: 'paste', enabled: p.editFlags.canPaste });
+      items.push({ type: 'separator' });
+      items.push({ label: 'اختار الكل', role: 'selectAll' });
+    } else if (p.selectionText && p.selectionText.trim()) {
+      items.push({ label: 'انسخ', role: 'copy' });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+  // the shortcuts work even where no menu is attached (the borderless overlay)
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+    const k = (input.key || '').toLowerCase();
+    const act = { c: 'copy', x: 'cut', v: 'paste', a: 'selectAll', z: input.shift ? 'redo' : 'undo', y: 'redo' }[k];
+    if (act && win !== mainWin) { e.preventDefault(); wc[act](); }
   });
 }
 
@@ -273,6 +315,7 @@ ipcMain.on('overlay:interactive', (e, on) => {
 ipcMain.on('app:open', (_e, p) => showMain(p));
 
 app.whenReady().then(() => {
+  editMenu();
   firstRunAutostart();
   // started with the computer → only the light overlay; the main window opens when asked for
   if (!startedHidden) createMain();
