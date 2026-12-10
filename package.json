@@ -1,7 +1,7 @@
 {
   "name": "shaghaal-desktop",
   "productName": "Shaghaal",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "شغاال — the team walks on your screen",
   "main": "main.js",
   "scripts": {
@@ -46,19 +46,23 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "arm64",
+            "x64"
           ]
         }
       ],
       "icon": "build/icon.png",
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "linux": {
       "target": "AppImage",
       "icon": "build/icon.png"
     },
     "dmg": {
-      "artifactName": "Shaghaal.${ext}"
+      "artifactName": "Shaghaal-${arch}.${ext}"
     },
     "publish": [
       {
@@ -71,7 +75,8 @@
     "npmRebuild": false,
     "asarUnpack": [
       "node_modules/koffi/**"
-    ]
+    ],
+    "afterPack": "./adhoc-sign.js"
   },
   "dependencies": {
     "electron-updater": "^6.3.9",

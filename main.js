@@ -97,6 +97,21 @@ function rightClickMenu(win) {
   });
 }
 
+// Keep the app small on disk: the web cache is capped (Chromium lets it grow to hundreds of MB), and it is emptied
+// once after every update so old versions of the site don't pile up.
+app.commandLine.appendSwitch('disk-cache-size', String(60 * 1024 * 1024));
+function trimCacheAfterUpdate() {
+  try {
+    const flag = path.join(app.getPath('userData'), 'cache-version');
+    const was = fs.existsSync(flag) ? fs.readFileSync(flag, 'utf8') : '';
+    if (was === app.getVersion()) return;
+    const { session } = require('electron');
+    session.defaultSession.clearCache().catch(() => {});
+    session.defaultSession.clearCodeCaches?.({}).catch?.(() => {});
+    fs.writeFileSync(flag, app.getVersion());
+  } catch { /* ignore */ }
+}
+
 // Started by the computer at login → stay in the background (tray + your character only).
 const startedHidden = process.argv.includes('--hidden') || app.getLoginItemSettings().wasOpenedAtLogin;
 
@@ -316,6 +331,7 @@ ipcMain.on('app:open', (_e, p) => showMain(p));
 
 app.whenReady().then(() => {
   editMenu();
+  trimCacheAfterUpdate();
   firstRunAutostart();
   // started with the computer → only the light overlay; the main window opens when asked for
   if (!startedHidden) createMain();
