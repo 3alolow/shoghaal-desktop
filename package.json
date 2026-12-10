@@ -1,7 +1,7 @@
 {
   "name": "shaghaal-desktop",
   "productName": "Shaghaal",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "شغاال — the team walks on your screen",
   "main": "main.js",
   "scripts": {
