@@ -329,6 +329,38 @@ ipcMain.on('overlay:interactive', (e, on) => {
 });
 ipcMain.on('app:open', (_e, p) => showMain(p));
 
+// Office or home (SPEC §4.6.1): the office's public IP keeps changing and the app can't read a location, but the office
+// router doesn't change. Read the hardware address of the default gateway and hand back only a one-way hash of it.
+const { execFile } = require('child_process');
+const crypto = require('crypto');
+const run = (cmd, args) => new Promise((res) => execFile(cmd, args, { windowsHide: true, timeout: 8000 }, (err, out) => res(err ? '' : String(out))));
+const normMac = (m) => {
+  const parts = String(m || '').trim().toLowerCase().split(/[:-]/);
+  if (parts.length !== 6 || parts.some((p) => !/^[0-9a-f]{1,2}$/.test(p))) return null;
+  const mac = parts.map((p) => p.padStart(2, '0')).join(':');
+  return /^(00:){5}00$|^(ff:){5}ff$/.test(mac) ? null : mac;
+};
+async function gatewayMac() {
+  if (process.platform === 'win32') {
+    const ps = "$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1; if ($r) { (Get-NetNeighbor -IPAddress $r.NextHop -ErrorAction SilentlyContinue | Select-Object -First 1).LinkLayerAddress }";
+    return normMac(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps]));
+  }
+  if (process.platform === 'darwin') {
+    const gw = ((await run('/sbin/route', ['-n', 'get', 'default'])).match(/gateway:\s*([0-9.]+)/) || [])[1];
+    if (!gw) return null;
+    return normMac(((await run('/usr/sbin/arp', ['-n', gw])).match(/ at ([0-9a-f:]+)/i) || [])[1]);
+  }
+  return null;
+}
+let netCache = { at: 0, id: null };
+ipcMain.handle('net:id', async () => {
+  if (Date.now() - netCache.at < 2 * 60 * 1000) return netCache.id;
+  const mac = await gatewayMac().catch(() => null);
+  const id = mac ? crypto.createHash('sha256').update('shaghaal-office:' + mac).digest('hex').slice(0, 32) : null;
+  netCache = { at: Date.now(), id };
+  return id;
+});
+
 app.whenReady().then(() => {
   editMenu();
   trimCacheAfterUpdate();
